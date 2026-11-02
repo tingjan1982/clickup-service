@@ -52,6 +52,7 @@ class TaskServiceConfig {
         config.setAllowedOriginPatterns(
             listOf(
                 "https://dashboard.rabybayharbour.online",
+                "https://dashboard.rabybayharbour.com.au",
                 "http://localhost:5173",
                 "http://boardroom:5173"
             )
