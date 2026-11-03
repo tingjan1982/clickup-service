@@ -7,9 +7,6 @@ import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.*
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.test.context.bean.override.mockito.MockitoBean
 import ui.clickupservice.bankexport.data.DebitBankTransaction
 import ui.clickupservice.bankexport.service.BankExportService
 import ui.clickupservice.banktransction.service.BankTransactionSyncService
@@ -22,14 +19,12 @@ import ui.clickupservice.taskreminder.service.TaskService
 import java.math.BigDecimal
 import java.time.LocalDate
 
-@SpringBootTest
-class BankTransactionSyncServiceTest(@Autowired val service: BankTransactionSyncService, @Autowired val bankExportService: BankExportService) {
+class BankTransactionSyncServiceTest {
 
-    @MockitoBean
-    lateinit var taskService: TaskService
-
-    @MockitoBean
-    lateinit var uiCashSheetService: UICashSheetService
+    private val taskService = mock(TaskService::class.java)
+    private val uiCashSheetService = mock(UICashSheetService::class.java)
+    private val service = BankTransactionSyncService(taskService, uiCashSheetService)
+    private val bankExportService = BankExportService()
 
     val csv = """
             Bank Account,Date,Narrative,Debit Amount,Credit Amount
@@ -173,6 +168,113 @@ class BankTransactionSyncServiceTest(@Autowired val service: BankTransactionSync
         val updatedTaskIds = taskCaptor.allValues.map { it.id }
         assertEquals(listOf("loan-1", "loan-2", "loan-3"), updatedTaskIds)
         assertFalse(updatedTaskIds.contains("loan-4"))
+    }
+
+    @Test
+    fun matchesSundayPaymentOnPreviousFridayAcrossMonths() {
+        val loan = loanTask("november", "bab", LocalDate.of(2026, 11, 1), "100000", "123.45")
+        assertLoanMatches(listOf(loan), LocalDate.of(2026, 10, 30), "123.45", "november")
+        assertEquals(LocalDate.of(2026, 11, 1).toDate(), loan.task.dueDate)
+    }
+
+    @Test
+    fun matchesSaturdayPaymentOnPreviousFriday() {
+        assertLoanMatches(listOf(
+            loanTask("saturday", "bab", LocalDate.of(2026, 10, 31), "100000", "123.45")
+        ), LocalDate.of(2026, 10, 30), "123.45", "saturday")
+    }
+
+    @Test
+    fun matchesCombinedSundayPaymentsOnPreviousFriday() {
+        assertLoanMatches(listOf(
+            loanTask("first", "bab", LocalDate.of(2026, 11, 1), "100000", "123.45"),
+            loanTask("second", "bab", LocalDate.of(2026, 11, 1), "200000", "456.78"),
+            loanTask("other-entity", "cf-bribie", LocalDate.of(2026, 11, 1), "300000", "580.23")
+        ), LocalDate.of(2026, 10, 30), "580.23", "first", "second")
+    }
+
+    @Test
+    fun matchesSameLoanAcrossWeekendDueDates() {
+        assertLoanMatches(listOf(
+            loanTask("saturday", "bab", LocalDate.of(2026, 10, 31), "100000", "123.45"),
+            loanTask("sunday", "bab", LocalDate.of(2026, 11, 1), "100000", "456.78")
+        ), LocalDate.of(2026, 10, 30), "580.23", "saturday", "sunday")
+    }
+
+    @Test
+    fun matchesSameBankAcrossWeekendDueDates() {
+        assertLoanMatches(listOf(
+            loanTask("saturday", "bab", LocalDate.of(2026, 10, 31), "100000", "123.45", "CBA"),
+            loanTask("sunday", "bab", LocalDate.of(2026, 11, 1), "200000", "456.78", "CBA"),
+            loanTask("other-bank", "bab", LocalDate.of(2026, 11, 1), "300000", "999.00", "NAB")
+        ), LocalDate.of(2026, 10, 30), "580.23", "saturday", "sunday")
+    }
+
+    @Test
+    fun rejectsThursdayBeforeSundayDueDate() {
+        assertLoanMatches(listOf(
+            loanTask("sunday", "bab", LocalDate.of(2026, 11, 1), "100000", "123.45")
+        ), LocalDate.of(2026, 10, 29), "123.45")
+    }
+
+    @Test
+    fun rejectsEarlyPaymentForWeekdayDueDate() {
+        assertLoanMatches(listOf(
+            loanTask("monday", "bab", LocalDate.of(2026, 11, 2), "100000", "123.45")
+        ), LocalDate.of(2026, 10, 30), "123.45")
+    }
+
+    @Test
+    fun rejectsAmbiguousOctoberAndNovemberPayments() {
+        assertLoanMatches(listOf(
+            loanTask("october", "bab", LocalDate.of(2026, 10, 30), "100000", "123.45"),
+            loanTask("november", "bab", LocalDate.of(2026, 11, 1), "100000", "123.45")
+        ), LocalDate.of(2026, 10, 30), "123.45")
+    }
+
+    @Test
+    fun rejectsAmbiguousCombinedPayments() {
+        assertLoanMatches(listOf(
+            loanTask("october-1", "bab", LocalDate.of(2026, 10, 30), "100000", "100.00"),
+            loanTask("october-2", "bab", LocalDate.of(2026, 10, 30), "200000", "200.00"),
+            loanTask("november-1", "bab", LocalDate.of(2026, 11, 1), "300000", "125.00"),
+            loanTask("november-2", "bab", LocalDate.of(2026, 11, 1), "400000", "175.00")
+        ), LocalDate.of(2026, 10, 30), "300.00")
+    }
+
+    @Test
+    fun doesNotTreatAllNovemberPaymentsAsOctoberMonthEndPayments() {
+        assertLoanMatches(listOf(
+            loanTask("mid-month", "bab", LocalDate.of(2026, 11, 15), "100000", "123.45"),
+            loanTask("late-month", "bab", LocalDate.of(2026, 11, 20), "200000", "456.78")
+        ), LocalDate.of(2026, 10, 30), "580.23")
+    }
+
+    @Test
+    fun doesNotUpdateLoanTwiceForDuplicateTransactions() {
+        `when`(taskService.getLoanTasks()).thenReturn(listOf(
+            loanTask("november", "bab", LocalDate.of(2026, 11, 1), "100000", "123.45")
+        ))
+        `when`(taskService.getPlannedPaymentTasks()).thenReturn(emptyList())
+        val transaction = debitTransaction("BAB", LocalDate.of(2026, 10, 30), "123.45")
+        assertEquals(1, service.syncBankTransactions(listOf(transaction, transaction)))
+        verify(taskService, times(1)).updateTaskStatus(anyTask(), eqPaidStatus())
+    }
+
+    private fun assertLoanMatches(
+        loans: List<LoanTask>, date: LocalDate, amount: String, vararg expectedIds: String
+    ) {
+        `when`(taskService.getLoanTasks()).thenReturn(loans)
+        `when`(taskService.getPlannedPaymentTasks()).thenReturn(emptyList())
+        assertEquals(expectedIds.size, service.syncBankTransactions(listOf(debitTransaction("BAB", date, amount))))
+        if (expectedIds.isEmpty()) {
+            verify(taskService, never()).updateTaskStatus(anyTask(), eqPaidStatus())
+        } else {
+            val captor = ArgumentCaptor.forClass(Tasks.Task::class.java)
+            verify(taskService, times(expectedIds.size)).updateTaskStatus(captureTask(captor), eqPaidStatus())
+            assertEquals(expectedIds.toSet(), captor.allValues.map { it.id }.toSet())
+        }
+        verify(uiCashSheetService).syncPlannedPayments()
     }
 
     private fun loanTask(id: String, tag: String, loan: String, payment: String): LoanTask {

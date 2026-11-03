@@ -1,5 +1,6 @@
 package ui.clickupservice.banktransction.service
 
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import ui.clickupservice.bankexport.data.DebitBankTransaction
 import ui.clickupservice.shared.TagConversionUtils
@@ -64,48 +65,68 @@ class BankTransactionSyncService(val taskService: TaskService, val uiCashSheetSe
     private fun findLoanMatches(transaction: DebitBankTransaction, loanTasks: List<LoanCandidate>): List<LoanCandidate> {
         val sameEntityLoanTasks = loanTasks.filter { it.entity == transaction.entity }
 
+        val matches = mutableListOf<List<LoanCandidate>>()
+
         sameEntityLoanTasks
             .filter { it.payment.isEqualTo(transaction.amount) }
-            .filter { transaction.date == it.dueDate || transaction.date == nextBusinessDay(it.dueDate) }
-            .takeIf { it.size == 1 }
-            ?.let { return it }
+            .filter { isLoanPaymentDate(transaction.date, it.dueDate) }
+            .forEach { matches.add(listOf(it)) }
 
-        sameEntityLoanTasks
+        matches.addAll(sameEntityLoanTasks
             .groupBy { it.dueDate }
-            .filter { (dueDate, _) -> transaction.date == dueDate || transaction.date == nextBusinessDay(dueDate) }
-            .map { (_, dueDateLoanTasks) -> dueDateLoanTasks }
-            .firstOrNull { dueDateLoanTasks -> dueDateLoanTasks.sumOf { it.payment }.isEqualTo(transaction.amount) }
-            ?.let { return it }
+            .filter { (dueDate, _) -> isLoanPaymentDate(transaction.date, dueDate) }
+            .values
+            .filter { tasks -> tasks.sumOf { it.payment }.isEqualTo(transaction.amount) })
 
-        sameEntityLoanTasks
+        matches.addAll(sameEntityLoanTasks
             .groupBy { it.loan }
-            .map { (_, sameLoanTasks) -> sameLoanTasks }
-            .firstOrNull { sameLoanTasks ->
-                sameLoanTasks.sumOf { it.payment }.isEqualTo(transaction.amount) &&
-                    isWithinPaymentWindow(transaction.date, sameLoanTasks)
-            }
-            ?.let { return it }
+            .values
+            .filter { tasks ->
+                tasks.sumOf { it.payment }.isEqualTo(transaction.amount) &&
+                    isWithinPaymentWindow(transaction.date, tasks)
+            })
 
-        sameEntityLoanTasks
+        matches.addAll(sameEntityLoanTasks
             .filter { it.bank.isNotBlank() }
             .groupBy { it.bank }
-            .map { (_, sameBankTasks) -> sameBankTasks }
-            .firstOrNull { sameBankTasks ->
-                sameBankTasks.sumOf { it.payment }.isEqualTo(transaction.amount) &&
-                    isWithinPaymentWindow(transaction.date, sameBankTasks)
-            }
-            ?.let { return it }
+            .values
+            .filter { tasks ->
+                tasks.sumOf { it.payment }.isEqualTo(transaction.amount) &&
+                    isWithinPaymentWindow(transaction.date, tasks)
+            })
 
-        return sameEntityLoanTasks
+        matches.addAll(sameEntityLoanTasks
             .groupBy { it.paymentCycle }
             .filter { (paymentCycle, _) -> isMonthEndPaymentDate(transaction.date, paymentCycle) }
-            .map { (_, cycleLoanTasks) -> cycleLoanTasks }
-            .firstOrNull { cycleLoanTasks -> cycleLoanTasks.sumOf { it.payment }.isEqualTo(transaction.amount) }
-            ?: emptyList()
+            .values
+            .filter { tasks -> tasks.sumOf { it.payment }.isEqualTo(transaction.amount) })
+
+        // Several rules may identify the same tasks; only different task sets are ambiguous.
+        val distinctMatches = matches.distinctBy { tasks -> tasks.map { it.task.task.id }.toSet() }
+        if (distinctMatches.size > 1) {
+            LoggerFactory.getLogger(javaClass).warn(
+                "Ambiguous loan payment for entity {} on {}: candidate task IDs {}. No loan tasks updated.",
+                transaction.entity, transaction.date,
+                distinctMatches.map { tasks -> tasks.map { it.task.task.id } }
+            )
+        }
+        return distinctMatches.singleOrNull() ?: emptyList()
+    }
+
+    private fun isLoanPaymentDate(transactionDate: LocalDate, dueDate: LocalDate): Boolean {
+        return transactionDate == dueDate ||
+            transactionDate == nextBusinessDay(dueDate) ||
+            transactionDate == weekendAdjustedDueDate(dueDate)
+    }
+
+    private fun weekendAdjustedDueDate(dueDate: LocalDate): LocalDate = when (dueDate.dayOfWeek) {
+        DayOfWeek.SATURDAY -> dueDate.minusDays(1)
+        DayOfWeek.SUNDAY -> dueDate.minusDays(2)
+        else -> dueDate
     }
 
     private fun isWithinPaymentWindow(transactionDate: LocalDate, loanTasks: List<LoanCandidate>): Boolean {
-        val earliestDueDate = loanTasks.minOf { it.dueDate }
+        val earliestDueDate = loanTasks.minOf { weekendAdjustedDueDate(it.dueDate) }
         val latestDueMonthEnd = YearMonth.from(loanTasks.maxOf { it.dueDate }).atEndOfMonth()
 
         return !transactionDate.isBefore(earliestDueDate) && !transactionDate.isAfter(latestDueMonthEnd)
