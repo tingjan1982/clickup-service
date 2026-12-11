@@ -7,17 +7,28 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
 import ui.clickupservice.bankexport.service.BankExportService
 import ui.clickupservice.banktransction.service.BankTransactionSyncService
+import ui.clickupservice.banktransction.service.CreditTransactionService
 import ui.clickupservice.shared.web.ApiResponse
 
 @RestController
 @RequestMapping("/transactions")
-class BankTransactionController(val bankTransactionSyncService: BankTransactionSyncService, val bankExportService: BankExportService) {
+class BankTransactionController(val bankTransactionSyncService: BankTransactionSyncService, val bankExportService: BankExportService, val creditTransactionService: CreditTransactionService) {
 
-    @PostMapping("/sync")
+    @PostMapping("/debitSync", "/sync")
     fun synchronizeBankTransactions(@RequestParam("file") file: MultipartFile): ApiResponse {
 
         bankExportService.readDebitTransactions(file.inputStream).let { transactions ->
             bankTransactionSyncService.syncBankTransactions(transactions).let {
+                return ApiResponse("Synced tasks: $it")
+            }
+        }
+    }
+
+    @PostMapping("/creditSync")
+    fun synchronizeCreditTransactions(@RequestParam("file") file: MultipartFile): ApiResponse {
+
+        bankExportService.readDebitTransactions(file.inputStream).let { transactions ->
+            creditTransactionService.syncCreditTransactions(transactions).let {
                 return ApiResponse("Synced tasks: $it")
             }
         }

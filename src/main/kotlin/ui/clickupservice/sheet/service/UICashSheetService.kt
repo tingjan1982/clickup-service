@@ -9,6 +9,8 @@ import ui.clickupservice.shared.GoogleApiUtils
 import ui.clickupservice.shared.TagConversionUtils
 import ui.clickupservice.shared.extension.formatNumber
 import ui.clickupservice.shared.extension.toDateFormat
+import ui.clickupservice.sheet.config.UICashSheetDefinition.SHEET_ID
+import ui.clickupservice.sheet.config.UICashSheetDefinition.TRANSACTIONS_RANGE
 import ui.clickupservice.taskreminder.data.LoanTask
 import ui.clickupservice.taskreminder.data.PaymentTask
 import ui.clickupservice.taskreminder.service.TaskService
@@ -26,8 +28,6 @@ class UICashSheetService(
 ) {
 
     companion object {
-        private const val SHEET_ID = "106RJju-J-NNvnu_TdfbxbZZUFUgIAp_Xheu3KKzE2dU"
-        private const val TRANSACTIONS_RANGE = "Cashflow Planning!Transactions"
         private const val ROWS_BEFORE_TRANSACTIONS = 12
     }
 

@@ -64,9 +64,10 @@ class BankExportService {
                     DebitBankTransaction(
                         accountNumber,
                         ACCOUNT_MAP[accountNumber.substring(6)] ?: "",
-                        BigDecimal(debitAmount),
-                        BigDecimal(creditAmount),
+                        description = it[2], // Narrative column
                         Extensions.parseLocalDate(it[1]),
+                        BigDecimal(debitAmount),
+                        BigDecimal(creditAmount)
                     )
                 }
                 .filter { it.entity.isNotBlank() }

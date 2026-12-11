@@ -50,6 +50,9 @@ class BankExportServiceTest(@Autowired val service: BankExportService) {
         val transactions = service.readDebitTransactions(csv.byteInputStream())
 
         assertEquals(3, transactions.size)
+        assertEquals("Debit payment", transactions[0].description)
+        assertEquals("Credit payment", transactions[1].description)
+        assertEquals("Zero row", transactions[2].description)
         assertEquals(BigDecimal("123.45"), transactions[0].amount)
         assertEquals(BigDecimal.ZERO, transactions[0].creditAmount)
         assertEquals(BigDecimal("-456.78"), transactions[1].amount)
