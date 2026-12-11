@@ -3,7 +3,7 @@ package ui.clickupservice.bankexport.service
 import com.opencsv.CSVReader
 import org.springframework.stereotype.Service
 import ui.clickupservice.bankexport.data.BankAccount
-import ui.clickupservice.bankexport.data.DebitBankTransaction
+import ui.clickupservice.bankexport.data.BankTransaction
 import ui.clickupservice.shared.extension.Extensions
 import java.io.InputStream
 import java.math.BigDecimal
@@ -49,7 +49,7 @@ class BankExportService {
         return bankAccounts
     }
 
-    fun readDebitTransactions(csvInputStream: InputStream): List<DebitBankTransaction> {
+    fun readDebitTransactions(csvInputStream: InputStream): List<BankTransaction> {
 
         val transactions = CSVReader(csvInputStream.bufferedReader()).use { reader ->
             val rows = reader.readAll()
@@ -61,7 +61,7 @@ class BankExportService {
                     val debitAmount = it[3].ifBlank { "0" }
                     val creditAmount = it.getOrNull(4)?.ifBlank { "0" } ?: "0"
 
-                    DebitBankTransaction(
+                    BankTransaction(
                         accountNumber,
                         ACCOUNT_MAP[accountNumber.substring(6)] ?: "",
                         description = it[2], // Narrative column

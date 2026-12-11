@@ -7,7 +7,7 @@ import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.*
-import ui.clickupservice.bankexport.data.DebitBankTransaction
+import ui.clickupservice.bankexport.data.BankTransaction
 import ui.clickupservice.bankexport.service.BankExportService
 import ui.clickupservice.banktransction.service.BankTransactionSyncService
 import ui.clickupservice.shared.extension.toDate
@@ -319,8 +319,8 @@ class BankTransactionSyncServiceTest {
         return "PAID"
     }
 
-    private fun debitTransaction(entity: String, date: LocalDate, amount: String): DebitBankTransaction {
-        return DebitBankTransaction(
+    private fun debitTransaction(entity: String, date: LocalDate, amount: String): BankTransaction {
+        return BankTransaction(
             account = "",
             entity = entity,
             debitAmount = BigDecimal(amount),

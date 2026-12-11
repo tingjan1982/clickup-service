@@ -2,7 +2,7 @@ package ui.clickupservice.banktransction.service
 
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
-import ui.clickupservice.bankexport.data.DebitBankTransaction
+import ui.clickupservice.bankexport.data.BankTransaction
 import ui.clickupservice.shared.TagConversionUtils
 import ui.clickupservice.shared.extension.formatNumber
 import ui.clickupservice.shared.extension.toDateFormat
@@ -18,7 +18,7 @@ import java.time.YearMonth
 @Service
 class BankTransactionSyncService(val taskService: TaskService, val uiCashSheetService: UICashSheetService) {
 
-    fun syncBankTransactions(transactions: List<DebitBankTransaction>): Int {
+    fun syncBankTransactions(transactions: List<BankTransaction>): Int {
 
         val loanTasks = taskService.getLoanTasks()
             .filter { it.task.taskStatus != "paid" }
@@ -62,7 +62,7 @@ class BankTransactionSyncService(val taskService: TaskService, val uiCashSheetSe
         return taskCount
     }
 
-    private fun findLoanMatches(transaction: DebitBankTransaction, loanTasks: List<LoanCandidate>): List<LoanCandidate> {
+    private fun findLoanMatches(transaction: BankTransaction, loanTasks: List<LoanCandidate>): List<LoanCandidate> {
         val sameEntityLoanTasks = loanTasks.filter { it.entity == transaction.entity }
 
         val matches = mutableListOf<List<LoanCandidate>>()

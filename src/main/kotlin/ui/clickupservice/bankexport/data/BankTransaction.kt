@@ -3,7 +3,7 @@ package ui.clickupservice.bankexport.data
 import java.math.BigDecimal
 import java.time.LocalDate
 
-data class DebitBankTransaction(
+data class BankTransaction(
     val account: String,
     val entity: String,
     val description: String = "",

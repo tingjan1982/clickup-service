@@ -2,7 +2,7 @@ package ui.clickupservice.banktransction
 
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.*
-import ui.clickupservice.bankexport.data.DebitBankTransaction
+import ui.clickupservice.bankexport.data.BankTransaction
 import ui.clickupservice.banktransction.service.CreditTransactionService
 import ui.clickupservice.sheet.config.UICashSheetDefinition.INCOME_RANGE
 import ui.clickupservice.sheet.config.UICashSheetDefinition.SHEET_ID
@@ -69,7 +69,7 @@ class CreditTransactionServiceTest {
         debit: String = "0",
         credit: String = "0",
         date: LocalDate = LocalDate.of(2026, 12, 12)
-    ) = DebitBankTransaction(
+    ) = BankTransaction(
         account = "account-$entity",
         entity = entity,
         debitAmount = BigDecimal(debit),
