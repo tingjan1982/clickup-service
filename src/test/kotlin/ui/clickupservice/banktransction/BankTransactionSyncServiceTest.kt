@@ -44,6 +44,73 @@ class BankTransactionSyncServiceTest {
     @DisplayName("Payment matching")
     inner class PaymentMatching {
 
+        @ParameterizedTest(name = "payment due {0}, paid {1}: matches={2}")
+        @CsvSource(
+            "2026-10-30, 2026-10-30, true",
+            "2026-10-31, 2026-10-31, true",
+            "2026-11-01, 2026-11-01, true",
+            "2026-10-31, 2026-11-02, true",
+            "2026-11-01, 2026-11-02, true",
+            "2026-10-30, 2026-11-02, false",
+            "2026-11-02, 2026-11-03, false",
+            "2026-10-31, 2026-10-30, false",
+            "2026-10-31, 2026-11-01, false",
+            "2026-11-01, 2026-11-03, false"
+        )
+        fun acceptsExactDatesAndMondayAfterWeekend(due: LocalDate, paid: LocalDate, matches: Boolean) {
+            val payment = paymentTask("payment", "cf3-bundaberg", due, "40905.860")
+            `when`(taskService.getPlannedPaymentTasks()).thenReturn(listOf(payment))
+
+            assertEquals(if (matches) 1 else 0,
+                service.syncBankTransactions(listOf(debitTransaction("CF3", paid, "40905.86"))))
+
+            assertPaidTasks(*if (matches) arrayOf("payment") else emptyArray())
+            assertEquals(due.toDate(), payment.task.dueDate)
+            verify(uiCashSheetService).syncPlannedPayments()
+        }
+
+        @ParameterizedTest
+        @CsvSource("CF, 100.00", "BAB, 100.01")
+        fun rejectsDifferentEntityOrAmount(entity: String, amount: String) {
+            `when`(taskService.getPlannedPaymentTasks()).thenReturn(listOf(
+                paymentTask("payment", "bab", LocalDate.of(2026, 11, 1), "100.00")
+            ))
+            assertEquals(0, service.syncBankTransactions(listOf(
+                debitTransaction(entity, LocalDate.of(2026, 11, 2), amount)
+            )))
+            assertPaidTasks()
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = ["2026-11-01", "2026-11-02"])
+        fun skipsAmbiguousWeekendAndExactMatches(secondDueDate: LocalDate) {
+            `when`(taskService.getPlannedPaymentTasks()).thenReturn(listOf(
+                paymentTask("first", "bab", LocalDate.of(2026, 11, 1), "100.00"),
+                paymentTask("second", "bab", secondDueDate, "100.00")
+            ))
+            assertEquals(0, service.syncBankTransactions(listOf(
+                debitTransaction("BAB", LocalDate.of(2026, 11, 2), "100.00")
+            )))
+            assertPaidTasks()
+        }
+
+        @Test
+        fun doesNotPayAlreadyPaidTasksOrReuseTasksWithinImport() {
+            val due = LocalDate.of(2026, 11, 1)
+            val paidTask = paymentTask("already-paid", "bab", due, "100.00").apply {
+                task.taskStatus = "paid"
+            }
+            `when`(taskService.getPlannedPaymentTasks()).thenReturn(listOf(
+                paidTask, paymentTask("payment", "bab", due, "100.00")
+            ))
+            assertEquals(1, service.syncBankTransactions(listOf(
+                debitTransaction("BAB", due, "100.00"),
+                debitTransaction("BAB", due.plusDays(1), "100.00"),
+                debitTransaction("BAB", due.plusDays(1), "100.00")
+            )))
+            assertPaidTasks("payment")
+        }
+
         @Test
         fun syncBankTransactions() {
 
