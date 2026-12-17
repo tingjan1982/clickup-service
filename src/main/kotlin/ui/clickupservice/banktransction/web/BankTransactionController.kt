@@ -33,4 +33,12 @@ class BankTransactionController(val bankTransactionSyncService: BankTransactionS
             }
         }
     }
+
+    @PostMapping("/creditReclassify")
+    fun reclassifyCreditTransactions(
+        @RequestParam(name = "overwriteExisting", defaultValue = "false") overwriteExisting: Boolean = false
+    ): ApiResponse {
+        val updated = creditTransactionService.reclassifyExistingTransactions(overwriteExisting)
+        return ApiResponse("Reclassified credit transactions: $updated")
+    }
 }

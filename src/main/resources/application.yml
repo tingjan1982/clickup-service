@@ -10,3 +10,18 @@ leasing:
     2024-3: 139.4
     2024-4: 140.2
     2025-1: 142.9
+
+credit-transactions:
+  classification:
+    rules:
+      # Omitting entity applies this rule to every entity.
+      - description-contains: "rent"
+        type: RECURRING
+      - description-contains: "loan"
+        type: LOAN
+      - description-contains: "admiralty"
+        entity: BAB
+        type: RECURRING
+      - description-contains: "network realty"
+        entity: UI
+        type: RECURRING
