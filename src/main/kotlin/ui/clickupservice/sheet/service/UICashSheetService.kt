@@ -27,10 +27,6 @@ class UICashSheetService(
     val googleApiUtils: GoogleApiUtils
 ) {
 
-    companion object {
-        private const val ROWS_BEFORE_TRANSACTIONS = 12
-    }
-
     fun readCashPosition() {
 
         val range = "Cashflow Planning!A3:M6"
@@ -113,12 +109,31 @@ class UICashSheetService(
 
             }
 
-        service.spreadsheets().values()[SHEET_ID, TRANSACTIONS_RANGE].execute().getValues().onEachIndexed { idx, row ->
-            if (row[4] != "PAID") {
-                syncPaymentTask(row, idx, paymentTasks, data)
-                syncLoanTask(row, idx, loanTasks, data)
+        val response = service.spreadsheets().values()[SHEET_ID, TRANSACTIONS_RANGE].execute()
+        // Named ranges can move when sheet rows are inserted. Use the resolved A1 range.
+        val resolvedRange = requireNotNull(response.range) { "Missing resolved transactions range" }
+        val sheet = resolvedRange.substringBeforeLast('!')
+        val startCell = resolvedRange.substringAfterLast('!').substringBefore(':')
+        val start = requireNotNull(Regex("\\$?A\\$?(\\d+)").matchEntire(startCell)) {
+            "Transactions range must start in column A: $resolvedRange"
+        }
+        require('!' in resolvedRange) { "Transactions range must include a sheet: $resolvedRange" }
+        val firstRow = start.groupValues[1].toInt()
+
+        val rows = response.getValues().orEmpty()
+        rows.onEachIndexed { idx, row ->
+            if (row.getOrNull(4) != "PAID") {
+                val cellRange = "$sheet!A${firstRow + idx}"
+                syncPaymentTask(row, cellRange, paymentTasks, data)
+                syncLoanTask(row, cellRange, loanTasks, data)
             }
         }
+
+        // Keep lookup entries until every occurrence has been refreshed. Existing IDs,
+        // including already-paid rows, must not be appended again.
+        val existingTaskIds = rows.mapNotNull { it.getOrNull(6)?.toString() }.toSet()
+        paymentTasks.keys.removeAll(existingTaskIds)
+        loanTasks.keys.removeAll(existingTaskIds)
 
         val updatedCount = updateTasks(data, service)
         val createdCount = createTasks(paymentTasks, loanTasks, service)
@@ -126,7 +141,7 @@ class UICashSheetService(
         return Pair(updatedCount, createdCount)
     }
 
-    private fun syncPaymentTask(row: MutableList<Any>, idx: Int, paymentTasks: MutableMap<String, MutableList<PaymentTask>>, data: MutableList<ValueRange>) {
+    private fun syncPaymentTask(row: MutableList<Any>, cellRange: String, paymentTasks: MutableMap<String, MutableList<PaymentTask>>, data: MutableList<ValueRange>) {
 
         val paymentSk = if (row.size >= 7) {
             row[6]
@@ -135,9 +150,7 @@ class UICashSheetService(
         }
 
         paymentTasks[paymentSk]?.let {
-            val rowIdx = idx + ROWS_BEFORE_TRANSACTIONS
-            val cellRange = "A${idx + ROWS_BEFORE_TRANSACTIONS}"
-            println("Found payment ${row[0]} on row $rowIdx - $row")
+            println("Found payment ${row[0]} at $cellRange - $row")
 
             val task = it.first().task
             data.add(
@@ -158,11 +171,10 @@ class UICashSheetService(
                     )
             )
 
-            paymentTasks.remove(paymentSk)
         }
     }
 
-    private fun syncLoanTask(row: MutableList<Any>, idx: Int, loanTasks: MutableMap<String, MutableList<LoanTask>>, data: MutableList<ValueRange>) {
+    private fun syncLoanTask(row: MutableList<Any>, cellRange: String, loanTasks: MutableMap<String, MutableList<LoanTask>>, data: MutableList<ValueRange>) {
 
         val loanSk = if (row.size >= 7) {
             row[6]
@@ -171,9 +183,7 @@ class UICashSheetService(
         }
 
         loanTasks[loanSk]?.let {
-            val rowIdx = idx + ROWS_BEFORE_TRANSACTIONS
-            val cellRange = "A${idx + ROWS_BEFORE_TRANSACTIONS}"
-            println("Found loan ${row[0]} on row $rowIdx - ${row[6]}")
+            println("Found loan ${row[0]} at $cellRange - ${row[6]}")
 
             val task = it.first().task
             data.add(
@@ -194,11 +204,12 @@ class UICashSheetService(
                     )
             )
 
-            loanTasks.remove(loanSk)
         }
     }
 
     private fun updateTasks(data: MutableList<ValueRange>, service: Sheets): Int {
+
+        if (data.isEmpty()) return 0
 
         print("Found ${data.size} records, updating..... ")
         val body = BatchUpdateValuesRequest()
